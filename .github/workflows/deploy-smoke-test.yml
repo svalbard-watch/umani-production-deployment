@@ -39,6 +39,14 @@ jobs:
       - name: Validate compose file
         run: docker compose -f compose.yml config >/dev/null
 
+      # The updater and scan scripts' unit tests. pytest also runs the plain test functions
+      # that `unittest discover` skips (test_update_versions.py never ran before), and fails
+      # below the coverage floor in .coveragerc.
+      - name: Run the unit tests
+        run: |
+          python3 -m pip install --quiet pyyaml pytest pytest-cov
+          python3 -m pytest
+
       - name: Resolve *.localhost hostnames explicitly
         run: echo "127.0.0.1 umami.localhost dashboard.localhost" | sudo tee -a /etc/hosts
 

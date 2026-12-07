@@ -1,0 +1,13 @@
+# Coverage of the repository scripts (update_versions.py, scripts/*.py).
+# pytest.ini turns it on; CI fails below fail_under (line + branch).
+[run]
+branch = True
+source = .
+omit =
+    tests/*
+
+[report]
+fail_under = 95
+show_missing = True
+exclude_also =
+    if __name__ == .__main__.:
