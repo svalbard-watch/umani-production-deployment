@@ -1,8 +1,28 @@
-# Copy to .github/dependabot.yml (repositories with workflows but no package manager),
-# add a `docker` block when there is a Dockerfile.
+# From swi-shared-workflows templates/dependabot/actions-only.yml (no package manager:
+# workflow actions only).
 version: 2
+
+multi-ecosystem-groups:
+  # One pull request per repository per week with every minor and patch update, in one commit.
+  # The dependabot-automerge stub merges it once the required checks pass. Major updates are
+  # outside the group: Dependabot opens them as separate pull requests that wait for a human.
+  weekly-deps:
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Europe/Oslo
+    update-types: [minor, patch]
+    labels: [dependencies]
+    # fix(deps) for runtime dependencies (release-please cuts a patch release, so the image is
+    # rebuilt), chore(deps-dev) for development-only ones.
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-deps
