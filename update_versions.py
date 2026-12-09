@@ -99,6 +99,21 @@ def pick_latest(current, tags, pattern=None):
     return best
 
 
+def update_type(old, new, pattern=None):
+    """'major', 'minor' or 'patch': where the first differing numeric part is.
+
+    '7.4-alpine' -> '8.10-alpine' is major, 'v3.7' -> 'v3.8' minor, '3.0.6' -> '3.0.7'
+    patch. A fourth part, or the same version on a new tag (a rebuild), is a patch. A
+    tag that isn't a recognisable version counts as major: it gets the most care."""
+    a, b = tag_version(old, pattern), tag_version(new, pattern)
+    if a is None or b is None:
+        return "major"
+    for index, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            return ("major", "minor")[index] if index < 2 else "patch"
+    return "patch"
+
+
 # ------------------------------------------------------------------------- images
 
 
@@ -223,6 +238,8 @@ def releases_between(releases, old_version, new_version):
 def render_notes(change, config):
     """Markdown 'What changed' block for one change (PR body / commit summary)."""
     lines = [f"### `{change['name']}` `{change['old']}` → `{change['new']}`", ""]
+    if change.get("update_type"):
+        lines += [f"Update type: **{change['update_type']}**", ""]
     if change["kind"] == "internal":
         lines.append(f"Release notes: {change['notes_url']}")
         return "\n".join(lines)
@@ -347,6 +364,7 @@ def check(images, config, only=None, image_filter=None):
             continue
 
         repo_name = name.rsplit("/", 1)[-1]
+        kind_of_update = update_type(tag, new, pattern)
         changes.append({
             "file": compose_file,
             "name": name,
@@ -354,9 +372,10 @@ def check(images, config, only=None, image_filter=None):
             "old": tag,
             "new": new,
             "kind": kind,
+            "update_type": kind_of_update,
             "notes_url": f"{ORG_URL}/{repo_name}/releases/tag/{new}" if kind == "internal" else None,
         })
-        rows.append((compose_file, name, tag, f"→ {new} ({'commit' if kind == 'internal' else 'PR'})"))
+        rows.append((compose_file, name, tag, f"→ {new} ({kind_of_update}, {'commit' if kind == 'internal' else 'PR'})"))
     return changes, rows
 
 
