@@ -65,6 +65,14 @@ jobs:
           git config --global user.name "github-actions"
           git config --global user.email "github-actions@github.com"
 
+          # One label per update type; the approvers read it before merging.
+          gh label create "semver:major" --color B60205 --force \
+            --description "Major update: may break compatibility" >/dev/null
+          gh label create "semver:minor" --color FBCA04 --force \
+            --description "Minor update" >/dev/null
+          gh label create "semver:patch" --color 0E8A16 --force \
+            --description "Patch update" >/dev/null
+
           jq -r '.[]' <<< "$IMAGES" | while IFS= read -r name; do
             branch="deps/$(echo "$name" | tr '/:' '--')"
             git checkout --quiet -B "$branch" origin/main
@@ -76,8 +84,10 @@ jobs:
               continue
             fi
             title=$(jq -r '"Bump \(.[0].name) \(.[0].old) → \(.[0].new)"' "$RUNNER_TEMP/change.json")
+            kind=$(jq -r '.[0].update_type' "$RUNNER_TEMP/change.json")
             {
               echo "Opened automatically by \`update-versions.yml\`. Merging redeploys production through Dokploy."
+              echo "This is a **$kind** update."
               echo
               cat "$RUNNER_TEMP/body.md"
             } > "$RUNNER_TEMP/pr-body.md"
@@ -97,11 +107,18 @@ jobs:
             fi
 
             existing=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number')
+            # The other two semver labels, dropped when an open PR changes update type.
+            stale=""
+            for other in major minor patch; do
+              [ "$other" = "$kind" ] || stale="${stale:+$stale,}semver:$other"
+            done
             if [ -n "$existing" ]; then
-              gh pr edit "$existing" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
-              echo "$name: refreshed PR #$existing"
+              gh pr edit "$existing" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md" \
+                --add-label "semver:$kind" --remove-label "$stale"
+              echo "$name: refreshed PR #$existing ($kind)"
             else
-              gh pr create --head "$branch" --base main --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+              gh pr create --head "$branch" --base main --title "$title" \
+                --body-file "$RUNNER_TEMP/pr-body.md" --label "semver:$kind"
               pushed=true
             fi
 

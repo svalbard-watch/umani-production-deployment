@@ -195,6 +195,12 @@ def test_notes_for_internal_images_link_the_release():
 
 def test_notes_without_a_notes_repo():
     assert "No `release_notes_repo` configured" in uv.render_notes(CHANGE, {})
+    assert "Update type" not in uv.render_notes(CHANGE, {})
+
+
+def test_notes_state_the_update_type():
+    notes = uv.render_notes({**CHANGE, "update_type": "major"}, {})
+    assert "\n\nUpdate type: **major**\n\n" in notes
 
 
 def test_notes_when_github_fails(monkeypatch):
@@ -341,15 +347,16 @@ def test_check_reports_every_image(registry):
         ("ghcr.io/svalbard-watch/swi-titiller", "0.1.0", "0.2.0", "internal"),
     ]
     assert changes[0]["notes_url"] is None
+    assert [c["update_type"] for c in changes] == ["minor", "minor", "minor"]
     assert changes[2]["notes_url"] == "https://github.com/svalbard-watch/swi-titiller/releases/tag/0.2.0"
     assert [r[3] for r in rows] == [
-        "→ postgresql-v2.20.1 (PR)",
-        "→ 17.7-alpine (PR)",
+        "→ postgresql-v2.20.1 (minor, PR)",
+        "→ 17.7-alpine (minor, PR)",
         "skipped: no plain tag",
         "up to date",
         "skipped: unrecognised tag",
         "error listing tags",
-        "→ 0.2.0 (commit)",
+        "→ 0.2.0 (minor, commit)",
         "ignored (config)",
     ]
     assert registry.count(("registry-1.docker.io", "library/nginx")) == 1  # tags cached
@@ -402,7 +409,7 @@ def test_main_applies_and_reports(repo, capsys):
     assert "_No `release_notes_repo` configured" in notes  # umami has none in this config
     assert "<b>v17.7</b>" in notes
     assert "## Component versions\n" in (repo / "summary.md").read_text(encoding="utf-8")
-    assert "compose.yml: postgres:17.6-alpine → 17.7-alpine (PR)" in capsys.readouterr().out
+    assert "compose.yml: postgres:17.6-alpine → 17.7-alpine (minor, PR)" in capsys.readouterr().out
 
 
 def test_main_dry_run_edits_nothing(repo):
