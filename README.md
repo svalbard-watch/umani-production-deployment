@@ -34,7 +34,7 @@ Real values live only in Dokploy, never in the repo. A missing required variable
 
 ## Automatic updates
 
-[update-versions.yml](.github/workflows/update-versions.yml) runs daily at 06:00 UTC (and on demand, with a dry-run option). It reads the real tag list from each registry and, for every image with a newer tag, opens or refreshes one PR into `main` from a `deps/<image>` branch, with the upstream release notes. The PR is never merged automatically.
+[update-versions.yml](.github/workflows/update-versions.yml) runs daily at 06:00 UTC (and on demand, with a dry-run option). It reads the real tag list from each registry and, for every image with a newer tag, opens or refreshes one PR into `main` from a `deps/<image>` branch, with the upstream release notes. Each PR is labelled `semver:major`, `semver:minor` or `semver:patch` (the first numeric part of the tag that changed). The PR is never merged automatically.
 
 - The [deployment smoke test](.github/workflows/deploy-smoke-test.yml) gates the PR: it boots the stack behind Traefik and requests Umami.
 - Postgres only moves within its pinned major (see [.github/version-updater.yml](.github/version-updater.yml)); a major upgrade is a manual dump/restore.
