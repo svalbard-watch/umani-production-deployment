@@ -132,6 +132,65 @@ services:
           cpus: "1"
           memory: 512M
 
+  # Forges statistics older than 13 months, once a day (retention/, and the README). Same
+  # image as db, for psql; update_versions.py bumps both lines together.
+  retention:
+    image: postgres:17.12-alpine
+    user: postgres
+    cap_drop: [ALL]
+    read_only: true
+    entrypoint: ["/bin/sh", "/retention/run.sh"]
+    environment:
+      - PGHOST=db
+      - PGUSER=umami
+      - PGDATABASE=umami
+      - PGPASSWORD=${UMAMI_DB_PWD?Variable not set}
+      # dry-run only reports what it would change; apply changes the data.
+      - UMAMI_RETENTION_MODE=${UMAMI_RETENTION_MODE:-dry-run}
+    configs:
+      - source: retention_run_v1
+        target: /retention/run.sh
+      - source: retention_month_v1
+        target: /retention/month.sql
+      - source: retention_schema_v1
+        target: /retention/schema.txt
+    depends_on:
+      - db
+    volumes:
+      - type: tmpfs
+        target: /tmp
+    labels:
+      - "traefik.enable=false"
+    # Healthy while a run succeeded in the last two days.
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/last-success -mmin -2880)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    networks:
+      - internal
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+# Swarm configs cannot be changed in place: when a file changes, raise the _vN suffix (a
+# test enforces it).
+configs:
+  retention_run_v1:
+    file: ./retention/run.sh
+  retention_month_v1:
+    file: ./retention/month.sql
+  retention_schema_v1:
+    file: ./retention/schema.txt
+
 volumes:
   umami_db_data:
 
