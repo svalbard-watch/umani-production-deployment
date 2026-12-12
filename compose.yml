@@ -30,7 +30,20 @@ x-umami-labels: &umami-labels
   - "traefik.http.routers.umami.entrypoints=websecure"
   - "traefik.http.routers.umami.tls=true"
   - "traefik.http.routers.umami.tls.certresolver=${TRAEFIK_CERT_RESOLVER-letsencrypt}"
+  - "traefik.http.routers.umami.service=umami"
   - "traefik.http.services.umami.loadbalancer.server.port=3000"
+  # The login endpoint only: 5 attempts a minute per source address. /api/send is not limited,
+  # because every visitor's event arrives from the frontend's one address.
+  - "traefik.http.routers.umami-login.rule=Host(`${UMAMI_HOST?Variable not set}`) && Path(`/api/auth/login`)"
+  - "traefik.http.routers.umami-login.priority=1000"
+  - "traefik.http.routers.umami-login.entrypoints=websecure"
+  - "traefik.http.routers.umami-login.tls=true"
+  - "traefik.http.routers.umami-login.tls.certresolver=${TRAEFIK_CERT_RESOLVER-letsencrypt}"
+  - "traefik.http.routers.umami-login.service=umami"
+  - "traefik.http.routers.umami-login.middlewares=umami-login-ratelimit"
+  - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.average=5"
+  - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.period=1m"
+  - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.burst=5"
 
 services:
 
