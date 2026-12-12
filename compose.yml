@@ -60,6 +60,9 @@ services:
       - TWO_FACTOR_ENCRYPTION_KEY=${UMAMI_TWO_FACTOR_KEY?Variable not set}
       - DISABLE_TELEMETRY=1
       - SALT_ROTATION=${UMAMI_SALT_ROTATION:-month}
+      # The frontend proxy sends the visitor's address in this header. Traefik overwrites
+      # x-real-ip and x-forwarded-for with the proxy's own address, which gives no country.
+      - CLIENT_IP_HEADER=x-swi-client-ip
     # List form only: Swarm (Dokploy) rejects the map form and ignores conditions. Umami
     # exits until Postgres accepts connections, and deploy.restart_policy retries.
     depends_on:
