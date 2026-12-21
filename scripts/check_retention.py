@@ -280,6 +280,28 @@ def check_forged(website, start, label):
 # --------------------------------------------------------------------------- scenario
 
 
+def check_country_only(website):
+    """Every run installs the trigger: a session keeps its country, never its region or city."""
+    probe = "00000000-0000-4000-8000-00000000c0de"
+    located = "coalesce(country, '') || '|' || coalesce(region, '') || '|' || coalesce(city, '')"
+    try:
+        stored = psql(f"""
+            WITH s AS (
+              INSERT INTO session (session_id, website_id, country, region, city, created_at)
+              VALUES ('{probe}', '{website}', 'NO', 'NO-21', 'Longyearbyen', now())
+              RETURNING {located})
+            SELECT * FROM s""")
+        check(stored == "NO||", f"a new session keeps the country only ({stored})")
+        moved = psql(f"""
+            WITH s AS (
+              UPDATE session SET region = 'NO-03', city = 'Oslo' WHERE session_id = '{probe}'
+              RETURNING {located})
+            SELECT * FROM s""")
+        check(moved == "NO||", f"an update cannot add a region or city ({moved})")
+    finally:
+        psql(f"DELETE FROM session WHERE session_id = '{probe}'")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", help="git ref whose compose.yml to start from")
@@ -324,6 +346,7 @@ def main(argv=None):
     check(ok, "dry run succeeds, so the database matches retention/schema.txt")
     check("dry run, would forge" in output, "dry run reports the old months")
     check(all(rows(website, m) == before[m] for m in before), "dry run changes nothing")
+    check_country_only(website)
 
     ok, _ = retention("apply")
     check(ok, "apply succeeds")
