@@ -6,7 +6,7 @@ Production deployment of [Umami](https://umami.is) web analytics (Umami + Postgr
 
 | Service | Image | Notes |
 |---|---|---|
-| `umami` | `ghcr.io/umami-software/umami` | Routed by Traefik at `UMAMI_HOST`, port 3000, healthcheck on `/api/heartbeat` |
+| `umami` | `ghcr.io/umami-software/umami` | Routed by Traefik at `UMAMI_HOST`, port 3000, healthcheck on `/api/heartbeat`; `swi-umami` on `dokploy-network` for the frontend |
 | `db` | `postgres:17-alpine` | Internal network only, data in the `umami_db_data` volume |
 
 | `retention` | `postgres:17-alpine` | Internal network only; forges [statistics older than 13 months](#retention-of-statistics) once a day |
@@ -25,7 +25,7 @@ Set these in Dokploy (Environment tab). [.env.example](.env.example) is the temp
 | `UMAMI_DB_PWD` | yes | Postgres password, URL-safe characters only (`openssl rand -hex 24`) |
 | `UMAMI_SALT_ROTATION` | no | How often the salt behind the visitor codes changes: `day`, `week` or `month` (default) |
 | `UMAMI_RETENTION_MODE` | no | `dry-run` (default) or `apply`, see [Retention of statistics](#retention-of-statistics) |
-| `TRAEFIK_CERT_RESOLVER` | no | Defaults to `letsencrypt`; empty locally |
+| `TRAEFIK_CERT_RESOLVER` | no | Defaults to `letsencrypt`; empty locally. Another resolver: see swi-production-deployment's README, *TLS certificates* |
 
 Real values live only in Dokploy, never in the repo. A missing required variable fails the deploy.
 
@@ -45,6 +45,8 @@ Real values live only in Dokploy, never in the repo. A missing required variable
 ## Visitor address
 
 The Svalbard Watch frontend proxies the tracker's events and sends the visitor's address in `x-swi-client-ip` (`CLIENT_IP_HEADER`). Umami uses it for the location and to group a visit, and does not store it.
+
+**Only the frontend sets it.** The frontend posts to Umami over `dokploy-network`, at the alias `swi-umami` (`NUXT_UMAMI_HOST=http://swi-umami:3000` in swi-production-deployment), not through Traefik. Both Umami routers remove any `X-Swi-Client-Ip` that arrives through Traefik (middleware `umami-no-client-ip`), so a request from outside cannot choose the location of a visit. The smoke test checks both paths (`check_client_address` in [scripts/check_retention.py](scripts/check_retention.py)). Deploy the frontend's internal `NUXT_UMAMI_HOST` first: until then, its events come through Traefik and new visits get no country.
 
 **Country only.** Umami looks up the country, region and city, but the privacy policy promises the country only. A trigger (`swi_country_only` on `session`, installed by the `retention` service on every run, in either mode) empties the region and city of every new session, and of any update that sets them. Sessions stored before the trigger keep theirs until their month is forged. The frontend's proxy removes the rest (exact screen size, query strings, referring pages): see svalbard-watch/swi-frontend.
 

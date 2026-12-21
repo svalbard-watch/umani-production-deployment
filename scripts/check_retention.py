@@ -124,8 +124,11 @@ def wait_healthy(services, file="compose.yml", timeout=300):
 # --------------------------------------------------------------------------- Umami
 
 
-def request(method, path, body=None, token=None):
-    headers = {"Host": HOST, "Content-Type": "application/json", "User-Agent": AGENTS[0]}
+def request(method, path, body=None, token=None, headers=None):
+    headers = {
+        "Host": HOST, "Content-Type": "application/json", "User-Agent": AGENTS[0],
+        **(headers or {}),
+    }
     if token:
         headers["Authorization"] = f"Bearer {token}"
     data = json.dumps(body).encode() if body is not None else None
@@ -302,6 +305,30 @@ def check_country_only(website):
         psql(f"DELETE FROM session WHERE session_id = '{probe}'")
 
 
+def check_client_address(website):
+    """Only the frontend's internal requests may set the visitor's address (CLIENT_IP_HEADER)."""
+    forged = {"x-swi-client-ip": ADDRESSES[0] + "7"}
+    event = {"type": "event", "payload": {
+        "website": website, "hostname": "app.example.test", "url": "/map",
+        "userAgent": AGENTS[1], "name": "client_address_probe",
+    }}
+
+    def country(session):
+        return psql(f"SELECT coalesce(country, '') FROM session WHERE session_id = '{session}'")
+
+    public = request("POST", "/api/send", event, headers={**forged, "User-Agent": AGENTS[1]})
+    check(country(public["sessionId"]) == "",
+          "through Traefik, a visitor-address header is dropped (no country from it)")
+
+    inside = json.loads(compose(
+        "exec", "-T", "umami", "curl", "-sS", "-X", "POST", "http://127.0.0.1:3000/api/send",
+        "-H", "content-type: application/json", "-H", f"user-agent: {AGENTS[2]}",
+        "-H", f"x-swi-client-ip: {forged['x-swi-client-ip']}", "--data", json.dumps(event),
+    ))
+    check(country(inside["sessionId"]) != "",
+          "over the internal network, the header gives the visit its country")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", help="git ref whose compose.yml to start from")
@@ -347,6 +374,7 @@ def main(argv=None):
     check("dry run, would forge" in output, "dry run reports the old months")
     check(all(rows(website, m) == before[m] for m in before), "dry run changes nothing")
     check_country_only(website)
+    check_client_address(website)
 
     ok, _ = retention("apply")
     check(ok, "apply succeeds")
