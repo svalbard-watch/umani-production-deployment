@@ -31,7 +31,12 @@ x-umami-labels: &umami-labels
   - "traefik.http.routers.umami.tls=true"
   - "traefik.http.routers.umami.tls.certresolver=${TRAEFIK_CERT_RESOLVER-letsencrypt}"
   - "traefik.http.routers.umami.service=umami"
+  - "traefik.http.routers.umami.middlewares=umami-no-client-ip"
   - "traefik.http.services.umami.loadbalancer.server.port=3000"
+  # Only the frontend may say who the visitor is: it posts over dokploy-network (alias
+  # swi-umami), not through Traefik. A visitor-address header that comes through Traefik is
+  # removed (an empty value deletes the header), so nobody can forge a visit's location.
+  - "traefik.http.middlewares.umami-no-client-ip.headers.customrequestheaders.X-Swi-Client-Ip="
   # The login endpoint only: 5 attempts a minute per source address. /api/send is not limited,
   # because every visitor's event arrives from the frontend's one address.
   - "traefik.http.routers.umami-login.rule=Host(`${UMAMI_HOST?Variable not set}`) && Path(`/api/auth/login`)"
@@ -40,7 +45,7 @@ x-umami-labels: &umami-labels
   - "traefik.http.routers.umami-login.tls=true"
   - "traefik.http.routers.umami-login.tls.certresolver=${TRAEFIK_CERT_RESOLVER-letsencrypt}"
   - "traefik.http.routers.umami-login.service=umami"
-  - "traefik.http.routers.umami-login.middlewares=umami-login-ratelimit"
+  - "traefik.http.routers.umami-login.middlewares=umami-no-client-ip,umami-login-ratelimit"
   - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.average=5"
   - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.period=1m"
   - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.burst=5"
@@ -80,8 +85,10 @@ services:
       retries: 3
       start_period: 30s
     networks:
-      - dokploy-network
-      - internal
+      dokploy-network:
+        # The frontend's NUXT_UMAMI_HOST: http://swi-umami:3000 (swi-production-deployment).
+        aliases: [swi-umami]
+      internal: {}
     deploy:
       replicas: 1
       labels: *umami-labels
