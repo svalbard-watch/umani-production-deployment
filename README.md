@@ -44,7 +44,9 @@ Real values live only in Dokploy, never in the repo. A missing required variable
 
 ## Visitor address
 
-The Svalbard Watch frontend proxies the tracker's events and sends the visitor's address in `x-swi-client-ip` (`CLIENT_IP_HEADER`). Umami uses it for the country and city and to group a visit, and does not store it.
+The Svalbard Watch frontend proxies the tracker's events and sends the visitor's address in `x-swi-client-ip` (`CLIENT_IP_HEADER`). Umami uses it for the location and to group a visit, and does not store it.
+
+**Country only.** Umami looks up the country, region and city, but the privacy policy promises the country only. A trigger (`swi_country_only` on `session`, installed by the `retention` service on every run, in either mode) empties the region and city of every new session, and of any update that sets them. Sessions stored before the trigger keep theirs until their month is forged. The frontend's proxy removes the rest (exact screen size, query strings, referring pages): see svalbard-watch/swi-frontend.
 
 ## Retention of statistics
 

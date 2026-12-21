@@ -148,7 +148,7 @@ services:
       # dry-run only reports what it would change; apply changes the data.
       - UMAMI_RETENTION_MODE=${UMAMI_RETENTION_MODE:-dry-run}
     configs:
-      - source: retention_run_v1
+      - source: retention_run_v2
         target: /retention/run.sh
       - source: retention_month_v1
         target: /retention/month.sql
@@ -184,7 +184,7 @@ services:
 # Swarm configs cannot be changed in place: when a file changes, raise the _vN suffix (a
 # test enforces it).
 configs:
-  retention_run_v1:
+  retention_run_v2:
     file: ./retention/run.sh
   retention_month_v1:
     file: ./retention/month.sql

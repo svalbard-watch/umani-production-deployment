@@ -1,5 +1,6 @@
 #!/bin/sh
-# Forges visitor statistics older than 13 months (see month.sql and the README).
+# Forges visitor statistics older than 13 months (see month.sql and the README), and keeps
+# only the country of new visits.
 #
 #   run.sh         run once a day, for the `retention` service
 #   run.sh once    run once and exit
@@ -11,6 +12,28 @@ dir=$(dirname "$0")
 mode=${UMAMI_RETENTION_MODE:-dry-run}
 
 sql() { psql -X -q -At -v ON_ERROR_STOP=1 "$@"; }
+
+# The privacy policy promises the country only, but Umami stores the region and city it looks
+# up from the address too: a trigger empties them in every new or relocated session. Installed
+# on every run, in either mode, so it comes back within a day if a migration rebuilds `session`.
+# Sessions stored before keep theirs until month.sql forges their month.
+country_only() {
+  if [ "$(sql -c "SELECT to_regclass('session') IS NOT NULL")" != t ]; then
+    echo "retention: Umami has not created its tables yet"
+    return 1
+  fi
+  sql <<'SQL'
+CREATE OR REPLACE FUNCTION swi_country_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.region := NULL;
+  NEW.city := NULL;
+  RETURN NEW;
+END
+$$;
+CREATE OR REPLACE TRIGGER swi_country_only BEFORE INSERT OR UPDATE OF region, city ON session
+  FOR EACH ROW EXECUTE FUNCTION swi_country_only();
+SQL
+}
 
 # Refuse to touch a database that differs from the one month.sql was written for: a new
 # table or column may hold visitor data that would otherwise be kept.
@@ -57,6 +80,7 @@ SQL
 }
 
 run_once() {
+  country_only || return 1
   case $mode in
     dry-run | apply) ;;
     *) echo "retention: UMAMI_RETENTION_MODE must be dry-run or apply, not '$mode'"; return 1 ;;
