@@ -30,7 +30,20 @@ x-umami-labels: &umami-labels
   - "traefik.http.routers.umami.entrypoints=websecure"
   - "traefik.http.routers.umami.tls=true"
   - "traefik.http.routers.umami.tls.certresolver=${TRAEFIK_CERT_RESOLVER-letsencrypt}"
+  - "traefik.http.routers.umami.service=umami"
   - "traefik.http.services.umami.loadbalancer.server.port=3000"
+  # The login endpoint only: 5 attempts a minute per source address. /api/send is not limited,
+  # because every visitor's event arrives from the frontend's one address.
+  - "traefik.http.routers.umami-login.rule=Host(`${UMAMI_HOST?Variable not set}`) && Path(`/api/auth/login`)"
+  - "traefik.http.routers.umami-login.priority=1000"
+  - "traefik.http.routers.umami-login.entrypoints=websecure"
+  - "traefik.http.routers.umami-login.tls=true"
+  - "traefik.http.routers.umami-login.tls.certresolver=${TRAEFIK_CERT_RESOLVER-letsencrypt}"
+  - "traefik.http.routers.umami-login.service=umami"
+  - "traefik.http.routers.umami-login.middlewares=umami-login-ratelimit"
+  - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.average=5"
+  - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.period=1m"
+  - "traefik.http.middlewares.umami-login-ratelimit.ratelimit.burst=5"
 
 services:
 
@@ -47,6 +60,9 @@ services:
       - TWO_FACTOR_ENCRYPTION_KEY=${UMAMI_TWO_FACTOR_KEY?Variable not set}
       - DISABLE_TELEMETRY=1
       - SALT_ROTATION=${UMAMI_SALT_ROTATION:-month}
+      # The frontend proxy sends the visitor's address in this header. Traefik overwrites
+      # x-real-ip and x-forwarded-for with the proxy's own address, which gives no country.
+      - CLIENT_IP_HEADER=x-swi-client-ip
     # List form only: Swarm (Dokploy) rejects the map form and ignores conditions. Umami
     # exits until Postgres accepts connections, and deploy.restart_policy retries.
     depends_on:
@@ -115,6 +131,65 @@ services:
         limits:
           cpus: "1"
           memory: 512M
+
+  # Forges statistics older than 13 months, once a day (retention/, and the README). Same
+  # image as db, for psql; update_versions.py bumps both lines together.
+  retention:
+    image: postgres:17.12-alpine
+    user: postgres
+    cap_drop: [ALL]
+    read_only: true
+    entrypoint: ["/bin/sh", "/retention/run.sh"]
+    environment:
+      - PGHOST=db
+      - PGUSER=umami
+      - PGDATABASE=umami
+      - PGPASSWORD=${UMAMI_DB_PWD?Variable not set}
+      # dry-run only reports what it would change; apply changes the data.
+      - UMAMI_RETENTION_MODE=${UMAMI_RETENTION_MODE:-dry-run}
+    configs:
+      - source: retention_run_v1
+        target: /retention/run.sh
+      - source: retention_month_v1
+        target: /retention/month.sql
+      - source: retention_schema_v1
+        target: /retention/schema.txt
+    depends_on:
+      - db
+    volumes:
+      - type: tmpfs
+        target: /tmp
+    labels:
+      - "traefik.enable=false"
+    # Healthy while a run succeeded in the last two days.
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/last-success -mmin -2880)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    networks:
+      - internal
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+# Swarm configs cannot be changed in place: when a file changes, raise the _vN suffix (a
+# test enforces it).
+configs:
+  retention_run_v1:
+    file: ./retention/run.sh
+  retention_month_v1:
+    file: ./retention/month.sql
+  retention_schema_v1:
+    file: ./retention/schema.txt
 
 volumes:
   umami_db_data:
